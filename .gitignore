@@ -365,3 +365,6 @@ FodyWeavers.xsd
 # OSX specific files
 .DS_Store
 __MACOSX
+
+# JetBrains Rider / IntelliJ
+.idea/

@@ -1,0 +1,20 @@
+# Toolchain pinning for the PauseInMultiplayer SMAPI mod.
+# Run `mise install` to get the pinned SDK, then `mise run build` / `mise run test`.
+[tools]
+# Match <TargetFramework>net6.0</TargetFramework>; SMAPI 4.x / ModBuildConfig 4.x target net6.0 for Stardew Valley 1.6.
+dotnet = "6"
+
+[env]
+# ModBuildConfig auto-detects the Stardew Valley install. If detection fails,
+# uncomment and point this at your game folder:
+# GamePath = "/path/to/Stardew Valley"
+
+[tasks.build]
+description = "Build the mod (needs a local Stardew Valley install)"
+run = "dotnet build PauseInMultiplayer.sln"
+
+[tasks.test]
+# Targets the test project only, which links PauseDecider.cs and has no game
+# dependency, so it runs anywhere (including CI and machines without the game).
+description = "Run unit tests"
+run = "dotnet test PauseInMultiplayer.Tests/PauseInMultiplayer.Tests.csproj"
