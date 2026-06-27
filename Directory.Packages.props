@@ -1,0 +1,20 @@
+<Project>
+
+  <!-- Central NuGet version management: declare versions here, reference without Version in csproj. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 4.3.0+ supports the %ProjectVersion% manifest token. -->
+    <PackageVersion Include="Pathoschild.Stardew.ModBuildConfig" Version="4.4.0" />
+
+    <!-- Test stack: NUnit + FluentAssertions, matching the SMAPI/StardewMods ecosystem. -->
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
+    <PackageVersion Include="NUnit" Version="4.2.2" />
+    <PackageVersion Include="NUnit3TestAdapter" Version="4.6.0" />
+    <!-- FluentAssertions pinned to 6.x: 7.0+ moved to a paid license for commercial use; 6.x stays Apache-2.0. -->
+    <PackageVersion Include="FluentAssertions" Version="6.12.1" />
+  </ItemGroup>
+
+</Project>

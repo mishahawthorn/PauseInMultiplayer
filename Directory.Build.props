@@ -1,0 +1,10 @@
+<Project>
+
+  <!-- Shared MSBuild settings for every project in the solution. -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>
