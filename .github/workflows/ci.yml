@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+    tags: ["[0-9]+.[0-9]+.[0-9]+"]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Installs the .NET SDK pinned in mise.toml, so CI and local dev always
+      # use the same toolchain version.
+      - uses: jdx/mise-action@v2
+
+      # `mise run test` targets the test project, which links PauseDecider.cs and
+      # has no game dependency. The mod project itself needs the Stardew Valley
+      # assemblies (resolved by ModBuildConfig from a local install), so it isn't
+      # built on CI.
+      - name: Run unit tests
+        run: mise run test
+
+  # On a release tag (e.g. 1.8.1), fail if the tag doesn't match the mod version.
+  version-check:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify tag matches csproj <Version>
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version=$(grep -oPm1 '(?<=<Version>)[^<]+' PauseInMultiplayer/PauseInMultiplayer.csproj)
+          echo "tag=$tag  csproj version=$version"
+          if [ "$tag" != "$version" ]; then
+            echo "::error::Git tag ($tag) does not match csproj <Version> ($version). Bump <Version> before tagging."
+            exit 1
+          fi
