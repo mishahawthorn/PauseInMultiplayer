@@ -168,5 +168,14 @@ namespace PauseInMultiplayer.Tests
         {
             PauseMath.ShouldRestoreInterval(current).Should().Be(expected);
         }
+
+        [TestCase(4200, 4200)]   // restores the saved value
+        [TestCase(0, 0)]
+        [TestCase(-100, 0)]      // unsaved sentinel must not re-freeze the clock
+        [TestCase(-1, 0)]
+        public void RestoredInterval_never_returns_negative(int saved, int expected)
+        {
+            PauseMath.RestoredInterval(saved).Should().Be(expected);
+        }
     }
 }

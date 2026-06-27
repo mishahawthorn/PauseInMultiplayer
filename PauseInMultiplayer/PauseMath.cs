@@ -98,5 +98,13 @@ namespace PauseInMultiplayer
         /// <summary>Whether the saved interval still needs restoring (the clock is still held at the paused sentinel).</summary>
         public static bool ShouldRestoreInterval(int currentInterval)
             => currentInterval < 0;
+
+        /// <summary>
+        /// The interval to restore the clock to when unpausing: the saved value, or 0 (start of the current
+        /// 10-minute period) if nothing valid was saved. Never returns a negative value, which would re-freeze
+        /// the clock.
+        /// </summary>
+        public static int RestoredInterval(int savedInterval)
+            => savedInterval >= 0 ? savedInterval : 0;
     }
 }

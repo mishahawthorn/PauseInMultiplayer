@@ -96,7 +96,7 @@ namespace PauseInMultiplayer
             var configMenu = this.Helper.ModRegistry.GetApi<GenericModConfigMenu.IGenericModConfigMenuApi>("spacechase0.GenericModConfigMenu");
             if (configMenu == null) return;
 
-            configMenu.Register(mod: this.ModManifest, reset: () => this.config = new ModConfig(), save: () => this.Helper.WriteConfig(this.config));
+            configMenu.Register(mod: this.ModManifest, reset: () => this.config = new ModConfig(), save: OnConfigSaved);
 
             configMenu.AddSectionTitle(
                 mod: this.ModManifest,
@@ -235,6 +235,21 @@ namespace PauseInMultiplayer
                 getValue: () => this.config.AnyCutscenePauses,
                 setValue: value => this.config.AnyCutscenePauses = value
             );
+        }
+
+        /// <summary>Persist the config and, on the host, apply and propagate host-authoritative lock settings immediately.</summary>
+        private void OnConfigSaved()
+        {
+            this.Helper.WriteConfig(this.config);
+
+            //refresh the host's lock settings mid-session and re-sync to connected clients so GMCM changes take effect now
+            if (Context.IsWorldReady && Context.IsMainPlayer)
+            {
+                lockMonsters = this.config.LockMonsters;
+                lockEnergy = this.config.LockEnergy;
+                this.Helper.Multiplayer.SendMessage(lockMonsters, "lockMonsters", new[] { this.ModManifest.UniqueID });
+                this.Helper.Multiplayer.SendMessage(lockEnergy, "lockEnergy", new[] { this.ModManifest.UniqueID });
+            }
         }
 
         private void Input_ButtonPressed(object? sender, ButtonPressedEventArgs e)
@@ -492,7 +507,7 @@ namespace PauseInMultiplayer
 
             if (PauseMath.ShouldRestoreInterval(Game1.gameTimeInterval))
             {
-                Game1.gameTimeInterval = timeInterval >= 0 ? timeInterval : 0;
+                Game1.gameTimeInterval = PauseMath.RestoredInterval(timeInterval);
                 timeInterval = NoSavedInterval;
                 shouldPauseLast = false;
             }
@@ -594,10 +609,11 @@ namespace PauseInMultiplayer
         /// <summary>Host: restore the clock and clear monster locks once unpaused.</summary>
         private void ApplyWorldUnpause()
         {
-            //reset time interval if it hasn't been fixed from the last pause
+            //reset time interval if it hasn't been fixed from the last pause; never write back a negative
+            //(unsaved) value, which would leave the clock frozen
             if (PauseMath.ShouldRestoreInterval(Game1.gameTimeInterval))
             {
-                Game1.gameTimeInterval = timeInterval;
+                Game1.gameTimeInterval = PauseMath.RestoredInterval(timeInterval);
                 timeInterval = NoSavedInterval;
             }
 
@@ -651,7 +667,10 @@ namespace PauseInMultiplayer
         {
             if (this.config.DisableSkullShaftFix || !inSkull.Value) return;
 
-            var shaft = (MineShaft)Game1.player.currentLocation;
+            //inSkull can be stale (HandleSkullCavern early-returns when the skull-time fix is off), so verify the
+            //location is actually a MineShaft rather than casting unconditionally and risking an InvalidCastException
+            if (Game1.player.currentLocation is not MineShaft shaft) return;
+
             int levelsDropped = shaft.mineLevel - lastSkullLevel.Value;
 
             if (PauseMath.ShouldApplyShaftFallDamage(levelsDropped, healthLock.Value != HealthUnlocked, MaxShaftFall))
