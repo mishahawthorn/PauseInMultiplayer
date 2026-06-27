@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!--
+    We link the pure decision file directly instead of referencing the mod project.
+    The mod project depends on the Stardew Valley / SMAPI assemblies (via ModBuildConfig),
+    which aren't present on a CI machine. PauseDecider.cs has no game dependencies, so
+    linking it keeps these tests buildable and runnable anywhere.
+  -->
+  <ItemGroup>
+    <Compile Include="..\PauseInMultiplayer\PauseDecider.cs" Link="PauseDecider.cs" />
+    <Compile Include="..\PauseInMultiplayer\PauseMath.cs" Link="PauseMath.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="FluentAssertions" />
+  </ItemGroup>
+
+</Project>
