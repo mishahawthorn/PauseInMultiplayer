@@ -14,7 +14,7 @@ using StardewValley.Tools;
 
 namespace PauseInMultiplayer
 {
-    public class PauseInMultiplayer : Mod
+    public partial class PauseInMultiplayer : Mod
     {
         // Skull Cavern detection / single-player-style time fix.
         private const int SkullCavernMinArea = 120;
@@ -89,6 +89,8 @@ namespace PauseInMultiplayer
             Helper.Events.Input.ButtonPressed += Input_ButtonPressed;
 
             Helper.Events.GameLoop.GameLaunched += GameLoop_GameLaunched;
+
+            RegisterDevCommands();
         }
 
         private void GameLoop_GameLaunched(object? sender, GameLaunchedEventArgs e)
@@ -263,15 +265,22 @@ namespace PauseInMultiplayer
             }
             else if (e.Button == config.PauseOverrideHotkey && Context.IsMainPlayer && config.EnablePauseOverride)
             {
-                pauseOverride = !pauseOverride;
-
-                if (!config.DisplayVotePauseMessages)
-                    return;
-
-                BroadcastInfo(pauseOverride
-                    ? "The host has paused via override."
-                    : "The host has unpaused their override.");
+                SetOverride(!pauseOverride);
             }
+        }
+
+        /// <summary>Host: set the manual pause override and announce it (no-op if override is disabled or not host).</summary>
+        private void SetOverride(bool value)
+        {
+            if (!Context.IsMainPlayer || !config.EnablePauseOverride) return;
+
+            pauseOverride = value;
+
+            if (!config.DisplayVotePauseMessages) return;
+
+            BroadcastInfo(pauseOverride
+                ? "The host has paused via override."
+                : "The host has unpaused their override.");
         }
 
         private void GameLoop_DayEnding(object? sender, DayEndingEventArgs e)
@@ -736,9 +745,12 @@ namespace PauseInMultiplayer
             }
         }
 
-        public void votePauseToggle()
+        public void votePauseToggle() => ApplyVote(!votePause.Value);
+
+        /// <summary>Set this player's vote and propagate it (host records and announces; client sends to the host).</summary>
+        private void ApplyVote(bool value)
         {
-            votePause.Value = !votePause.Value;
+            votePause.Value = value;
             if (Context.IsMainPlayer)
             {
                 if (!config.EnableVotePause) return;

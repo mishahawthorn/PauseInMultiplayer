@@ -18,3 +18,9 @@ run = "dotnet build PauseInMultiplayer.sln"
 # dependency, so it runs anywhere (including CI and machines without the game).
 description = "Run unit tests"
 run = "dotnet test PauseInMultiplayer.Tests/PauseInMultiplayer.Tests.csproj"
+
+[tasks.mp-test]
+# Local-only: launches real game instances and drives them via the pim_* console
+# commands. Requires a Stardew Valley + SMAPI install (see tests/integration/README.md).
+description = "Run the local multiplayer integration orchestrator"
+run = "python3 tests/integration/orchestrate.py"
