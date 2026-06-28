@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
 """Local multiplayer test orchestrator for Pause in Multiplayer.
 
-Launches real Stardew Valley + SMAPI instances, feeds console commands to each over stdin,
-and asserts on their stdout (PIM_* lines from the mod's self-test commands). Local only.
+Launches two real Stardew Valley + SMAPI instances, feeds console commands to each over stdin,
+and asserts on their stdout (PIM_* lines from the mod's self-test commands). Local only — it
+launches the actual game, so it cannot run in CI.
 
 Usage:
-    python3 tests/integration/orchestrate.py
+    python tests/integration/orchestrate.py        # or: mise run mp-test
 
 Env:
-    PIM_GAME_BIN   path to the SMAPI-patched game binary
-                   (default: the Steam macOS location)
+    PIM_GAME_BIN       path to the SMAPI launcher (auto-detected per OS if unset)
+    PIM_TEST_SAVE      save folder to host (default: easef_372813580)
+    PIM_TEST_AUTOSELECT set to run fully unattended (auto-select the farmhand)
+
+Platform support:
+    macOS / Linux : supported (POSIX pseudo-terminal transport).
+    Windows       : not yet validated — see WindowsTransport / the README.
 """
 
 import os
-import pty
+import platform
 import queue
 import re
 import subprocess
@@ -21,41 +27,115 @@ import sys
 import threading
 import time
 
-DEFAULT_BIN = ("/Users/misha/Library/Application Support/Steam/steamapps/"
-               "common/Stardew Valley/Contents/MacOS/StardewValley")
-GAME_BIN = os.environ.get("PIM_GAME_BIN", DEFAULT_BIN)
+
+def detect_game_bin():
+    """The SMAPI launcher path: PIM_GAME_BIN if set, else the default Steam location for this OS."""
+    if os.environ.get("PIM_GAME_BIN"):
+        return os.environ["PIM_GAME_BIN"]
+    candidates = {
+        "Darwin": ["~/Library/Application Support/Steam/steamapps/common/"
+                   "Stardew Valley/Contents/MacOS/StardewValley"],
+        "Linux": ["~/.steam/steam/steamapps/common/Stardew Valley/StardewModdingAPI",
+                  "~/.local/share/Steam/steamapps/common/Stardew Valley/StardewModdingAPI"],
+        "Windows": [r"C:\Program Files (x86)\Steam\steamapps\common\Stardew Valley\StardewModdingAPI.exe",
+                    r"C:\Program Files\Steam\steamapps\common\Stardew Valley\StardewModdingAPI.exe"],
+    }.get(platform.system(), [])
+    for c in candidates:
+        p = os.path.expanduser(c)
+        if os.path.exists(p):
+            return p
+    return os.path.expanduser(candidates[0]) if candidates else ""
+
+
+GAME_BIN = detect_game_bin()
 SAVE = os.environ.get("PIM_TEST_SAVE", "easef_372813580")
 
-# IMPORTANT (macOS): the launch wrapper normally re-opens the game in a new terminal window,
-# which drops env vars and detaches stdin. We force it to stay in THIS shell so the
-# PIM_TEST_* env vars reach the game and we can pipe console commands to its stdin.
-#
-# This only works if the terminal running this script is allowlisted in
-# System Settings > Privacy & Security > Developer Tools (otherwise macOS kills the game with
-# "Killed: 9"). Run this from your normal/authorized terminal (e.g. iTerm), NOT from an
-# automated/agent shell.
 
+class PtyTransport:
+    """POSIX (macOS + Linux) transport: run the game under a pseudo-terminal.
 
-class Instance:
-    """One running game process with a tagged, line-buffered output reader."""
+    A PTY makes the game think it's at a real terminal, so it line-buffers and flushes its log in
+    real time (a plain pipe block-buffers, hiding "in-world"/PIM_* lines until a 4KB chunk fills).
+    SMAPI_USE_CURRENT_SHELL keeps the launch wrapper in this shell instead of re-opening a new
+    terminal window (which would drop env vars and detach stdin).
 
-    def __init__(self, name, env_extra):
-        self.name = name
-        env = dict(os.environ)
+    macOS note: the terminal running this must be allowlisted in
+    System Settings > Privacy & Security > Developer Tools, or the game is killed with "Killed: 9".
+    """
+
+    def __init__(self, bin_path, env):
+        import pty
+        env = dict(env)
         env["SMAPI_USE_CURRENT_SHELL"] = "true"
-        env.update(env_extra)
-
-        # A PTY makes the game think it's at a terminal, so it line-buffers and flushes its log in
-        # real time. A plain pipe block-buffers, which hides "in-world"/PIM_* lines until a 4KB+
-        # chunk fills — and the orchestrator would wait forever.
         self.master, slave = pty.openpty()
         self.proc = subprocess.Popen(
-            [GAME_BIN, "--use-current-shell"],
+            [bin_path, "--use-current-shell"],
             stdin=slave, stdout=slave, stderr=slave,
             env=env, close_fds=True,
             start_new_session=True,  # own process group, so close() can kill the wrapper AND its game child
         )
         os.close(slave)
+
+    def read_chunk(self):
+        try:
+            return os.read(self.master, 4096)
+        except OSError:
+            return b""
+
+    def write(self, data):
+        os.write(self.master, data)
+
+    def close(self):
+        import signal
+        try:
+            pgid = os.getpgid(self.proc.pid)
+        except Exception:
+            pgid = None
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            if pgid is None:
+                break
+            try:
+                os.killpg(pgid, sig)
+                self.proc.wait(timeout=8)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+            except Exception:
+                break
+        try:
+            os.close(self.master)
+        except Exception:
+            pass
+
+
+class WindowsTransport:
+    """Windows transport — NOT YET VALIDATED.
+
+    Windows has no os pseudo-terminal. To support it: launch StardewModdingAPI.exe directly (there is
+    no shell wrapper, so no --use-current-shell / SMAPI_USE_CURRENT_SHELL), then either verify a plain
+    pipe flushes the game's output line-by-line or drive it through ConPTY (e.g. the `pywinpty` package).
+    Teardown needs `taskkill /T /F /PID` or a Win32 Job Object rather than killpg. Needs iterating on a
+    real Windows machine.
+    """
+
+    def __init__(self, bin_path, env):
+        raise NotImplementedError(
+            "Windows is not validated yet — the spawn/IO/teardown layer needs ConPTY (pywinpty) or a "
+            "verified plain-pipe path. See WindowsTransport and tests/integration/README.md.")
+
+
+def make_transport(bin_path, env):
+    return WindowsTransport(bin_path, env) if os.name == "nt" else PtyTransport(bin_path, env)
+
+
+class Instance:
+    """One running game process with a tagged, line-buffered output reader, over an OS transport."""
+
+    def __init__(self, name, env_extra):
+        self.name = name
+        env = dict(os.environ)
+        env.update(env_extra)
+        self.transport = make_transport(GAME_BIN, env)
         self.lines = queue.Queue()
         self._reader = threading.Thread(target=self._pump, daemon=True)
         self._reader.start()
@@ -67,10 +147,7 @@ class Instance:
     def _pump(self):
         buf = ""
         while True:
-            try:
-                data = os.read(self.master, 4096)
-            except OSError:
-                break
+            data = self.transport.read_chunk()
             if not data:
                 break
             buf += self._ESCAPES.sub("", data.decode("utf-8", "replace"))
@@ -85,7 +162,7 @@ class Instance:
 
     def send(self, command):
         print(f"[{self.name}] <<< {command}", flush=True)
-        os.write(self.master, (command + "\n").encode())
+        self.transport.write((command + "\n").encode())
 
     def wait_for(self, pattern, timeout=120):
         """Block until a stdout line matches `pattern`; return the match or raise."""
@@ -116,28 +193,7 @@ class Instance:
         return dict(re.findall(r"(\w+)=([^\s]+)", scalar))
 
     def close(self):
-        # The launch wrapper spawns the game as a child, so signal the whole process group (SMAPI has no
-        # "quit" console command). SIGTERM first, then SIGKILL the group if it doesn't exit.
-        import signal
-        try:
-            pgid = os.getpgid(self.proc.pid)
-        except Exception:
-            pgid = None
-        for sig in (signal.SIGTERM, signal.SIGKILL):
-            if pgid is None:
-                break
-            try:
-                os.killpg(pgid, sig)
-                self.proc.wait(timeout=8)
-                break
-            except subprocess.TimeoutExpired:
-                continue
-            except Exception:
-                break
-        try:
-            os.close(self.master)
-        except Exception:
-            pass
+        self.transport.close()
 
 
 def main():

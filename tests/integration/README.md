@@ -48,6 +48,22 @@ game's `loadForNewGame` reads `MasterPlayer`, which on a client dereferences the
 `serverHost` and NREs. The game flips `multiplayerMode` to client itself inside `setUpGame()` at
 the end of the handshake, so the automation leaves it alone.
 
+## Platform support
+
+The spawn / terminal-IO / teardown layer is abstracted behind a `Transport` in `orchestrate.py`;
+the game binary is auto-detected per OS (override with `PIM_GAME_BIN`). The `pim_*` commands,
+scenarios, and assertions are OS-agnostic (just text over stdin/stdout).
+
+- **macOS / Linux** — supported via a POSIX pseudo-terminal (`PtyTransport`). Linux uses the same
+  `StardewModdingAPI` shell launcher and `SMAPI_USE_CURRENT_SHELL`; the Developer-Tools requirement
+  below is macOS-only.
+- **Windows** — not yet validated (`WindowsTransport` raises with guidance). It needs ConPTY
+  (e.g. `pywinpty`) or a verified plain-pipe path, direct `StardewModdingAPI.exe` launch, and
+  `taskkill`-based teardown — work that has to be iterated on a real Windows machine.
+
+Note: end-to-end runs are inherently **local-only on a machine that owns the game** (DRM + a GL
+display), on every OS — they can't run in CI. The game-free unit tests already cover CI.
+
 ## ⚠️ macOS Developer Tools requirement
 
 The launch wrapper normally re-opens the game in a **new terminal window**, which drops the
