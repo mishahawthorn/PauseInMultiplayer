@@ -91,6 +91,19 @@ mise run mp-test-manual   # same, but waits for one manual farmhand click
 Override the save with `PIM_TEST_SAVE`, or the game binary with `PIM_GAME_BIN`. Running the
 script directly also works: `PIM_TEST_AUTOSELECT=1 python tests/integration/orchestrate.py`.
 
+### Test save fixture
+
+The test save is version-controlled (gzipped) under `tests/integration/saves/<name>/`. Before
+each run the orchestrator upserts it into the OS Saves directory
+(`~/.config/StardewValley/Saves` on macOS/Linux, `%APPDATA%\StardewValley\Saves` on Windows), so
+runs always start from a known state and in-game mutations (warps, HP/stamina) don't drift it. Set
+`PIM_TEST_NO_SAVE_SYNC` to keep an existing save instead. To update the fixture, gzip the files
+from your `Saves/<name>` folder into `saves/<name>/` and commit.
+
+The harness also forces the instances into **windowed mode** and keeps them updating while
+unfocused (`PIM_TEST_WINDOWED`, set automatically) — two local windows can't both be focused, and
+the game otherwise pauses backgrounded instances, stalling the join.
+
 The HOST auto-hosts and the CLIENT auto-joins. With `PIM_TEST_AUTOSELECT` it runs end-to-end with
 no input; otherwise it prints `>>> ACTION: click a farmhand …` and waits for one click. Either way
 the 9 scenarios then run and the game processes are torn down at the end.
