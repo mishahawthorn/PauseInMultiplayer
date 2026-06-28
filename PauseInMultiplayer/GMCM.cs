@@ -1,4 +1,7 @@
-﻿using System;
+﻿// Vendored copy of the Generic Mod Config Menu public API interface; kept verbatim from upstream,
+// so nullable annotations are disabled here rather than editing the third-party contract.
+#nullable disable
+using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using StardewModdingAPI;

@@ -1,10 +1,12 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <EnableHarmony>false</EnableHarmony>
     <ImplicitUsings>false</ImplicitUsings>
     <!-- Single source of truth for the mod version; ModBuildConfig injects it into manifest.json's %ProjectVersion% token. -->
-    <Version>1.9.0</Version>
+    <Version>1.9.1</Version>
+    <!-- CS9057: the ModBuildConfig analyzer targets a newer Roslyn than the pinned .NET 6 SDK ships; harmless. -->
+    <NoWarn>$(NoWarn);CS9057</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

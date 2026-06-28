@@ -32,11 +32,11 @@ namespace PauseInMultiplayer
         private const int PauseInvincibilityTimer = -1000000000;
         private const int PauseInvincibilityThreshold = -100000000;
 
-        // Per-player state aggregated by the host only.
-        private Dictionary<long, bool> eventStatus;
-        private Dictionary<long, bool> pauseTimeAll;
-        private Dictionary<long, bool> inSkullAll;
-        private Dictionary<long, bool> votePauseAll;
+        // Per-player state aggregated by the host only (null on clients; initialised in SaveLoaded on the host).
+        private Dictionary<long, bool> eventStatus = null!;
+        private Dictionary<long, bool> pauseTimeAll = null!;
+        private Dictionary<long, bool> inSkullAll = null!;
+        private Dictionary<long, bool> votePauseAll = null!;
 
         // Per-player local state. Wrapped in PerScreen so split-screen players each get their own value
         // instead of sharing one (the cause of the shared-vote / stuck local co-op bugs).
@@ -62,7 +62,7 @@ namespace PauseInMultiplayer
         private bool lockEnergy = false; // host-authoritative, synced to clients like lockMonsters
         private bool pauseOverride = false;
 
-        private ModConfig config;
+        private ModConfig config = null!; // set in Entry before any event fires
 
         public override void Entry(IModHelper helper)
         {
@@ -357,7 +357,7 @@ namespace PauseInMultiplayer
                 this.Helper.Multiplayer.SendMessage(votePause.Value, "setVotePause", new[] { this.ModManifest.UniqueID }, new[] { id });
 
                 if (votePause.Value)
-                    BroadcastInfo($"{Game1.getFarmer(id).Name} joined with a vote to pause. {VoteTally()}");
+                    BroadcastInfo($"{FarmerName(id)} joined with a vote to pause. {VoteTally()}");
                 //joining without a vote needs no announcement
             }
         }
@@ -365,8 +365,8 @@ namespace PauseInMultiplayer
         /// <summary>Warn the host in chat if a connecting peer is missing the mod or has a mismatched version.</summary>
         private void VerifyPeerVersion(IMultiplayerPeer peer)
         {
-            string name = Game1.getFarmer(peer.PlayerID).Name;
-            IMultiplayerPeerMod pauseMod = peer.GetMod(this.ModManifest.UniqueID);
+            string name = FarmerName(peer.PlayerID);
+            IMultiplayerPeerMod? pauseMod = peer.GetMod(this.ModManifest.UniqueID);
 
             if (pauseMod == null)
                 Game1.chatBox.addErrorMessage($"Farmhand {name} does not have Pause in Multiplayer mod.");
@@ -433,7 +433,7 @@ namespace PauseInMultiplayer
 
             bool vote = e.ReadAs<bool>();
             votePauseAll[e.FromPlayerID] = vote;
-            AnnounceVote(Game1.getFarmer(e.FromPlayerID).Name, vote);
+            AnnounceVote(FarmerName(e.FromPlayerID), vote);
         }
 
         private void GameLoop_SaveLoaded(object? sender, SaveLoadedEventArgs e)
@@ -766,6 +766,10 @@ namespace PauseInMultiplayer
         /// <summary>Format a per-player state dictionary for TRACE diagnostics, e.g. "[1234=true, 5678=false]".</summary>
         private static string DumpStates(IReadOnlyDictionary<long, bool> states)
             => states == null ? "null" : "[" + string.Join(", ", states.Select(kv => $"{kv.Key}={kv.Value}")) + "]";
+
+        /// <summary>The display name of an online farmer by id, falling back to the host.</summary>
+        private static string FarmerName(long id)
+            => (Game1.GetPlayer(id, true) ?? Game1.MasterPlayer).Name;
 
         /// <summary>Send an info message to every other player and show it locally.</summary>
         private void BroadcastInfo(string message)
