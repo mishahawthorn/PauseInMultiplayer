@@ -1,59 +1,104 @@
 # Local multiplayer integration testing
 
-Drives two (or more) real Stardew Valley + SMAPI instances on one machine over LAN
-(`127.0.0.1`) and asserts Pause in Multiplayer's behaviour end-to-end. This is **local
-only** — it launches the actual game and is not run in GitHub Actions.
+Drives two real Stardew Valley + SMAPI instances on one machine over LAN (`127.0.0.1`) and
+asserts Pause in Multiplayer's behaviour end-to-end — the live, per-tick game mutation the
+unit tests can't reach (clock freeze/recovery, per-player locks, cross-location null guards).
+This is **local only**; it launches the actual game and is not run in GitHub Actions.
 
 ## Layers
 
-1. **Mod console commands** (`SelfTestCommands.cs`) — reachable from the SMAPI dev console:
-   - `pim_status` — prints one `PIM_STATUS …` line of live pause state.
-   - `pim_selftest` — asserts invariants, prints `PIM_SELFTEST …` lines + a
-     `PIM_SELFTEST_SUMMARY passed=N failed=M …` line.
-   - `pim_vote <on|off|toggle>` — set this player's vote without a keypress.
-   - `pim_override <on|off|toggle>` — set the host override (host only).
+1. **Mod console commands** (`SelfTestCommands.cs`), from the SMAPI dev console. Output is
+   `PIM_*`-prefixed for the orchestrator to grep:
+   - `pim_status` — one line of live state: `shouldPause`, `gameTimeInterval`, `timeOfDay`,
+     `health`, `stamina`, `invincible`, `buffs`, `location`, plus per-player `pauseRequests` /
+     `votes` / `events` / `inSkull`.
+   - `pim_selftest` — asserts invariants; prints `PIM_SELFTEST …` lines + `PIM_SELFTEST_SUMMARY passed=N failed=M`.
+   - `pim_vote <on|off|toggle>` / `pim_override <on|off|toggle>` — drive vote / host override.
    - `pim_menu <open|close>` — open/close a menu to drive this player's local pause condition.
+   - `pim_config <Field> <on|off>` — set a host config bool at runtime and re-sync it (host only).
+   - `pim_warp <Location> <x> <y>` — warp this player (to exercise location-dependent paths).
 
-2. **Scenario setup via SMAPI's built-in Console Commands mod** (already installed) — same
-   stdin channel, no extra mods needed:
-   - `world_settime 1200`, `world_setday`, `world_setseason`
-   - `player_sethealth <n>`, `player_setstamina <n>`
-   - `debug warp <Location> <x> <y>`, `debug skullCave` (warp into the Skull Cavern)
-   See https://stardewvalleywiki.com/Modding:Console_commands
+2. **Scenario setup via SMAPI's built-in Console Commands mod** (already installed), same stdin
+   channel: `world_settime`, `player_sethealth`, `player_setstamina`, etc. See
+   https://stardewvalleywiki.com/Modding:Console_commands
 
-3. **Orchestrator** (`orchestrate.py`) — launches the instances, streams their tagged
-   output, sends commands to each instance's stdin, and waits for `PIM_*` / SMAPI log
-   lines to assert.
+3. **Orchestrator** (`orchestrate.py`) — launches both instances, streams their tagged output,
+   pipes commands to each stdin, and asserts on `PIM_*` lines.
 
-## Why these commands matter
+A SMAPI console command handler runs on the game thread, so `pim_*` can read/mutate live `Game1`
+state safely, and everything flows over one stdin pipe per instance.
 
-A SMAPI console command handler runs on the game thread, so `pim_*` can read/mutate live
-`Game1` state safely, and everything flows over one stdin pipe per instance — so a scenario
-is just an ordered list of text commands the orchestrator feeds and greps.
+## Host / join automation (`TestAutomation.cs`, env-gated)
+
+Strictly env-gated so normal play is never affected:
+
+- `PIM_TEST_HOST=<saveFolderName>` (e.g. `easef_372813580`) → load that save and host on LAN.
+  **Reliable** (loads straight into a hosted world).
+- The orchestrator drives the join via the `pim_join <ip> [auto]` console command (sent only
+  once the host is confirmed in-world), replaying the real Co-Op → Join LAN → enter IP flow.
+- Without `auto`, the client stops on the farmhand-selection screen and you **click a farmhand
+  once** to finish.
+- `PIM_TEST_AUTOSELECT=1` → fully unattended: the client auto-selects the first farmhand and
+  joins with no human input.
+
+It logs each step at WARN; `[test-automation] in-world` marks an instance fully loaded.
+
+**The key subtlety:** the join must NOT set `Game1.multiplayerMode` to client early — the
+game's `loadForNewGame` reads `MasterPlayer`, which on a client dereferences the not-yet-received
+`serverHost` and NREs. The game flips `multiplayerMode` to client itself inside `setUpGame()` at
+the end of the handshake, so the automation leaves it alone.
+
+## ⚠️ macOS Developer Tools requirement
+
+The launch wrapper normally re-opens the game in a **new terminal window**, which drops the
+`PIM_TEST_*` env vars and detaches stdin. The orchestrator forces it to stay in the launching
+shell via `SMAPI_USE_CURRENT_SHELL=true`.
+
+For that to work, **the terminal running the orchestrator must be allowlisted** in
+**System Settings → Privacy & Security → Developer Tools** (add your terminal app, e.g. iTerm),
+or macOS kills the game with `Killed: 9`. If "Developer Tools" isn't visible, run
+`spctl developer-mode enable-terminal`, then restart. See
+https://stardewvalleywiki.com/Modding:Installing_SMAPI_on_Mac
+
+Run it from your own authorized terminal, not an automated shell.
 
 ## Running
 
 ```sh
-# defaults to the Steam macOS path; override with PIM_GAME_BIN
-python3 tests/integration/orchestrate.py
+# fully unattended (auto-selects the farmhand):
+PIM_TEST_AUTOSELECT=1 PIM_TEST_SAVE=easef_372813580 python3 tests/integration/orchestrate.py
+
+# or with a manual farmhand click (omit PIM_TEST_AUTOSELECT):
+PIM_TEST_SAVE=easef_372813580 python3 tests/integration/orchestrate.py
 ```
 
-The orchestrator launches a host and a client instance. **Hosting a save and joining an IP
-are not SMAPI console commands**, so v1 pauses and asks you to do that once per run (load the
-test save + Host on the first window; Join `127.0.0.1` on the second). Everything after — the
-scenario setup, the pause toggles, and the assertions — is automated.
+The HOST auto-hosts and the CLIENT auto-joins. With `PIM_TEST_AUTOSELECT` it runs end-to-end with
+no input; otherwise it prints `>>> ACTION: click a farmhand …` and waits for one click. Either way
+the 9 scenarios then run and the game processes are torn down at the end.
 
-See `orchestrate.py`'s `scenario_*` functions for examples (both-in-menu pauses; single
-player in menu does not pause; vote pause; override).
+## Scenarios
 
-## Fully-unattended host/join (proposed, layer 2)
+Each runs after the join, with state reset to a clean baseline between them:
 
-To remove the manual host/join step, the mod can auto-drive it from env vars at launch
-(strictly env-gated, zero impact on normal play):
+- `idle_does_not_pause`, `single_menu_does_not_pause`, `both_menu_pauses_and_freezes_clock`
+  — pause aggregation, and that the clock actually stops (`timeOfDay` unchanged).
+- `unpause_recovers_clock` — **bug A**: closing menus releases the clock; time resumes (no permanent freeze).
+- `vote_pause`, `host_override` — those triggers, live.
+- `invincible_while_paused` — the monster/HP lock makes paused players invincible; cleared on unpause.
+- `energy_lock_syncs` — `LockEnergy` propagates host→client when toggled at runtime.
+- `no_crash_across_locations` — **bug B**: pausing with the guest in Town/Beach/Mountain/Forest
+  doesn't throw (the `location.characters` null guards).
 
-- `PIM_TEST_HOST=<saveFolderName>` → load that save and start hosting on LAN.
-- `PIM_TEST_JOIN=<ip>` → join that address after the title screen.
+Not covered here: **bug D** (guest 1 HP on quarry/Skull Cavern entry) — its arithmetic is
+unit-tested (`PauseMathTests`, the large-`levelsDropped` case); a live skull-cavern repro needs
+a fragile mine-level warp and is left out.
 
-This uses the same approach as the community "always-on server" / auto-load mods, but it is
-version-fragile (title-menu/multiplayer internals) and must be validated in-game. Not yet
-implemented — see the discussion in the PR.
+### Quick manual smoke test of the host hook
+
+```sh
+SMAPI_USE_CURRENT_SHELL=true PIM_TEST_HOST=easef_372813580 \
+  "/Users/misha/Library/Application Support/Steam/steamapps/common/Stardew Valley/Contents/MacOS/StardewValley"
+```
+
+You should see `[test-automation] hosting save '…'` then `… in-world`, loading straight into a
+hosted session.
