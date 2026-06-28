@@ -92,6 +92,17 @@ namespace PauseInMultiplayer
 
             RegisterDevCommands();
             SetupTestAutomation();
+
+            // Test harness: force windowed mode so two local instances don't fight over fullscreen focus.
+            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PIM_TEST_WINDOWED")))
+                Helper.Events.GameLoop.UpdateTicked += ForceWindowedTick;
+        }
+
+        /// <summary>Keep test instances in windowed mode (the game applies its fullscreen pref a few ticks after launch).</summary>
+        private void ForceWindowedTick(object? sender, UpdateTickedEventArgs e)
+        {
+            if (Game1.graphics != null && Game1.graphics.IsFullScreen)
+                Game1.options?.setWindowedOption("Windowed");
         }
 
         private void GameLoop_GameLaunched(object? sender, GameLaunchedEventArgs e)

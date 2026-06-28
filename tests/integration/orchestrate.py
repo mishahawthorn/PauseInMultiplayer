@@ -50,6 +50,9 @@ def detect_game_bin():
 GAME_BIN = detect_game_bin()
 SAVE = os.environ.get("PIM_TEST_SAVE", "easef_372813580")
 
+# Force the game instances into windowed mode so two local windows don't fight over fullscreen focus.
+os.environ.setdefault("PIM_TEST_WINDOWED", "1")
+
 
 class PtyTransport:
     """POSIX (macOS + Linux) transport: run the game under a pseudo-terminal.
