@@ -18,10 +18,12 @@ Platform support:
     Windows       : not yet validated — see WindowsTransport / the README.
 """
 
+import gzip
 import os
 import platform
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -45,6 +47,42 @@ def detect_game_bin():
         if os.path.exists(p):
             return p
     return os.path.expanduser(candidates[0]) if candidates else ""
+
+
+def saves_dir():
+    """The Stardew Valley Saves directory for this OS."""
+    if os.name == "nt":
+        base = os.environ.get("APPDATA", os.path.expanduser(r"~\AppData\Roaming"))
+        return os.path.join(base, "StardewValley", "Saves")
+    return os.path.expanduser("~/.config/StardewValley/Saves")  # macOS + Linux
+
+
+FIXTURE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "saves")
+
+
+def ensure_save(name):
+    """Upsert the named save from the version-controlled (gzipped) fixture, so every run starts from a known
+    state. Set PIM_TEST_NO_SAVE_SYNC to keep an existing save instead of overwriting it from the fixture.
+
+    To update the fixture: gzip the files from your Saves/<name> folder into tests/integration/saves/<name>/
+    (e.g. `gzip -c Saves/<name>/<name> > saves/<name>/<name>.gz`) and commit.
+    """
+    fixture = os.path.join(FIXTURE_DIR, name)
+    if not os.path.isdir(fixture):
+        sys.exit(f"Save fixture not found: {fixture}")
+    target = os.path.join(saves_dir(), name)
+    if os.environ.get("PIM_TEST_NO_SAVE_SYNC") and os.path.isdir(target):
+        print(f"[setup] keeping existing save '{name}' (PIM_TEST_NO_SAVE_SYNC set).", flush=True)
+        return
+    os.makedirs(target, exist_ok=True)
+    for fn in os.listdir(fixture):
+        src = os.path.join(fixture, fn)
+        if fn.endswith(".gz"):
+            with gzip.open(src, "rb") as fi, open(os.path.join(target, fn[:-3]), "wb") as fo:
+                shutil.copyfileobj(fi, fo)
+        else:
+            shutil.copy2(src, os.path.join(target, fn))
+    print(f"[setup] synced save '{name}' from fixture -> {target}", flush=True)
 
 
 GAME_BIN = detect_game_bin()
@@ -202,6 +240,8 @@ class Instance:
 def main():
     if not os.path.exists(GAME_BIN):
         sys.exit(f"Game binary not found: {GAME_BIN}\nSet PIM_GAME_BIN.")
+
+    ensure_save(SAVE)  # upsert the test save from the version-controlled fixture (known starting state)
 
     # The host auto-hosts. The client only starts joining once we confirm the host is in-world (connecting
     # earlier captures an incomplete serverHost and breaks the join), via the pim_join console command.
