@@ -91,6 +91,7 @@ namespace PauseInMultiplayer
             Helper.Events.GameLoop.GameLaunched += GameLoop_GameLaunched;
 
             RegisterDevCommands();
+            SetupTestAutomation();
         }
 
         private void GameLoop_GameLaunched(object? sender, GameLaunchedEventArgs e)

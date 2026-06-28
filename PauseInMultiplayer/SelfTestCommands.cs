@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using StardewModdingAPI;
 using StardewValley;
 using StardewValley.Menus;
@@ -22,6 +23,22 @@ namespace PauseInMultiplayer
             Helper.ConsoleCommands.Add("pim_vote", "Set this player's vote to pause. Usage: pim_vote <on|off|toggle>", (_, args) => CmdVote(args));
             Helper.ConsoleCommands.Add("pim_override", "Set the host pause override. Usage: pim_override <on|off|toggle>", (_, args) => CmdOverride(args));
             Helper.ConsoleCommands.Add("pim_menu", "Open/close a menu to drive this player's local pause condition. Usage: pim_menu <open|close>", (_, args) => CmdMenu(args));
+            Helper.ConsoleCommands.Add("pim_config", "Set a host config bool at runtime. Usage: pim_config <Field> <on|off>", (_, args) => CmdConfig(args));
+            Helper.ConsoleCommands.Add("pim_warp", "Warp this player to a location. Usage: pim_warp <Location> <x> <y>", (_, args) => CmdWarp(args));
+            Helper.ConsoleCommands.Add("pim_join", "Start joining a host now. Usage: pim_join <ip> [auto]", (_, args) => CmdJoin(args));
+        }
+
+        /// <summary>Warp this player (for exercising pause behaviour across locations, e.g. the NPC null-guards).</summary>
+        private void CmdWarp(string[] args)
+        {
+            if (!Context.IsWorldReady) { this.Monitor.Log("pim_warp: load a save first.", LogLevel.Warn); return; }
+            if (args.Length < 3 || !int.TryParse(args[1], out int x) || !int.TryParse(args[2], out int y))
+            {
+                this.Monitor.Log("Usage: pim_warp <Location> <x> <y>", LogLevel.Warn);
+                return;
+            }
+            Game1.warpFarmer(args[0], x, y, false);
+            this.Monitor.Log($"PIM_WARP location={args[0]} x={x} y={y}", LogLevel.Info);
         }
 
         /// <summary>Print a single machine-parseable line describing the current pause state.</summary>
@@ -38,10 +55,33 @@ namespace PauseInMultiplayer
                 + $"worldReady=true isHost={Context.IsMainPlayer} mp={Game1.IsMultiplayer} "
                 + $"shouldPause={ShouldPause()} localRequest={pauseTime.Value} override={pauseOverride} "
                 + $"lockMonsters={lockMonsters} lockEnergy={lockEnergy} gameTimeInterval={Game1.gameTimeInterval} "
+                + $"timeOfDay={Game1.timeOfDay} health={Game1.player.health} maxHealth={Game1.player.maxHealth} "
+                + $"stamina={Game1.player.stamina:0} invincible={Game1.player.temporarilyInvincible} "
+                + $"buffs={Game1.player.buffs.AppliedBuffs.Count} location={Game1.player.currentLocation?.Name} "
                 + $"pauseCommand={pauseCommand} onlineFarmers={Game1.getOnlineFarmers().Count} "
                 + $"pauseRequests={DumpStates(pauseTimeAll)} votes={DumpStates(votePauseAll)} "
                 + $"events={DumpStates(eventStatus)} inSkull={DumpStates(inSkullAll)}",
                 LogLevel.Info);
+        }
+
+        /// <summary>Set a host-side bool config field at runtime and re-sync it (for driving config-dependent scenarios).</summary>
+        private void CmdConfig(string[] args)
+        {
+            if (!Context.IsMainPlayer) { this.Monitor.Log("pim_config: host only.", LogLevel.Warn); return; }
+            if (args.Length < 2) { this.Monitor.Log("Usage: pim_config <Field> <on|off>", LogLevel.Warn); return; }
+
+            var prop = typeof(ModConfig).GetProperty(args[0], BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (prop == null || prop.PropertyType != typeof(bool))
+            {
+                this.Monitor.Log($"pim_config: no bool field named '{args[0]}'.", LogLevel.Warn);
+                return;
+            }
+            if (!TryResolveToggle(new[] { args[1] }, false, out bool value))
+                return;
+
+            prop.SetValue(config, value);
+            OnConfigSaved(); // persists + re-applies/re-syncs host-authoritative locks
+            this.Monitor.Log($"PIM_CONFIG {prop.Name}={value}", LogLevel.Info);
         }
 
         /// <summary>Run invariant checks against the live state and print PIM_SELFTEST result lines plus a summary.</summary>
@@ -72,9 +112,11 @@ namespace PauseInMultiplayer
                         missing.Count == 0 ? "" : $"missing={string.Join(",", missing)}");
                 }
 
-                // When paused, the host holds the clock at the sentinel; when not, it must not be held negative.
+                // When paused, the host holds the clock in the negative range (it re-pins to the sentinel each
+                // tick while the game increments it, so it hovers just above -100 rather than sitting exactly
+                // at it); when not paused it must not be held negative.
                 Check("clock_matches_decision",
-                    shouldPause ? Game1.gameTimeInterval == PausedTimeInterval : Game1.gameTimeInterval >= 0,
+                    shouldPause ? Game1.gameTimeInterval < 0 : Game1.gameTimeInterval >= 0,
                     $"shouldPause={shouldPause} gameTimeInterval={Game1.gameTimeInterval}");
             }
             else
