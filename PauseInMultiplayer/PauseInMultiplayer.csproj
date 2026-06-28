@@ -1,18 +1,16 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-	  <EnableHarmony>false</EnableHarmony>
-    <TargetFramework>net6.0</TargetFramework>
+    <EnableHarmony>false</EnableHarmony>
     <ImplicitUsings>false</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <AssemblyVersion>1.8.1</AssemblyVersion>
-    <FileVersion>1.8.1</FileVersion>
-    <Version>1.8.1</Version>
-    <PackageReleaseNotes>any cutscene pause option added</PackageReleaseNotes>
+    <!-- Single source of truth for the mod version; ModBuildConfig injects it into manifest.json's %ProjectVersion% token. -->
+    <Version>1.9.1</Version>
+    <!-- CS9057: the ModBuildConfig analyzer targets a newer Roslyn than the pinned .NET 6 SDK ships; harmless. -->
+    <NoWarn>$(NoWarn);CS9057</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Pathoschild.Stardew.ModBuildConfig" Version="4.1.1" />
+    <PackageReference Include="Pathoschild.Stardew.ModBuildConfig" />
   </ItemGroup>
 
 </Project>
