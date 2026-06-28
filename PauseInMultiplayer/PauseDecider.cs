@@ -47,13 +47,13 @@ namespace PauseInMultiplayer
                 : requests.All(p => p);
         }
 
-        /// <summary>Whether every player is currently in the Skull Cavern.</summary>
+        /// <summary>Whether every player is currently in the Skull Cavern. Null (no host data) is treated as false.</summary>
         public static bool AllInSkull(IReadOnlyDictionary<long, bool> inSkull)
-            => inSkull.Count > 0 && inSkull.Values.All(v => v);
+            => inSkull != null && inSkull.Count > 0 && inSkull.Values.All(v => v);
 
-        /// <summary>Whether at least one player is currently in the Skull Cavern.</summary>
+        /// <summary>Whether at least one player is currently in the Skull Cavern. Null (no host data) is treated as false.</summary>
         public static bool AnyInSkull(IReadOnlyDictionary<long, bool> inSkull)
-            => inSkull.Values.Any(v => v);
+            => inSkull != null && inSkull.Values.Any(v => v);
 
         /// <summary>Number of players currently voting to pause.</summary>
         public static int CountVotesToPause(IReadOnlyDictionary<long, bool> votePauses)

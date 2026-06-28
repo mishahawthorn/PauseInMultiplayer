@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using StardewModdingAPI;
@@ -478,7 +479,10 @@ namespace PauseInMultiplayer
                         ApplyWorldUnpause();
 
                     if (shouldPauseNow != shouldPauseLast)
+                    {
                         this.Helper.Multiplayer.SendMessage(shouldPauseNow, "pauseCommand", new[] { this.ModManifest.UniqueID });
+                        this.Monitor.Log($"[pause] host decision {shouldPauseLast} -> {shouldPauseNow}; pauseRequests={DumpStates(pauseTimeAll)} votes={DumpStates(votePauseAll)} events={DumpStates(eventStatus)} override={pauseOverride}", LogLevel.Trace);
+                    }
 
                     shouldPauseLast = shouldPauseNow;
                 }
@@ -490,9 +494,12 @@ namespace PauseInMultiplayer
             catch (Exception ex)
             {
                 //A fault mid-tick must never leave the clock frozen at the paused sentinel (the cause of
-                //the recurring "time stuck at 6/7 AM, can't unpause" reports). Release it and log once.
+                //the recurring "time stuck at 6/7 AM, can't unpause" reports). Release it and surface the error.
                 RecoverFrozenClock();
-                this.Monitor.LogOnce($"Pause in Multiplayer encountered an error and released the clock to avoid freezing time. Details: {ex}", LogLevel.Error);
+                //One concise console line, but the full detail goes to the log file every tick so a *persistent*
+                //per-tick fault (which can silently break pausing) is always diagnosable rather than hidden.
+                this.Monitor.LogOnce("Pause in Multiplayer encountered an error and released the clock to avoid freezing time. See the TRACE log for details.", LogLevel.Error);
+                this.Monitor.Log($"UpdateTicking error (IsMainPlayer={Context.IsMainPlayer}): {ex}", LogLevel.Trace);
             }
         }
 
@@ -562,13 +569,15 @@ namespace PauseInMultiplayer
             }
 
             //remove time from the interval once per 10-minute period while players are in the skull cavern
-            //(all players by default, or any single player when FixSkullTimeAnyPlayer is set)
-            bool skullSlowdown = config.FixSkullTimeAnyPlayer
-                ? PauseDecider.AnyInSkull(inSkullAll)
-                : PauseDecider.AllInSkull(inSkullAll);
-            if (Context.IsMainPlayer && Game1.gameTimeInterval > SkullTimeThreshold && skullSlowdown)
+            //(all players by default, or any single player when FixSkullTimeAnyPlayer is set).
+            //NOTE: inSkullAll only exists on the host, so the skull check MUST stay inside the IsMainPlayer
+            //guard — evaluating it on a client would dereference a null dictionary every tick.
+            if (Context.IsMainPlayer && Game1.gameTimeInterval > SkullTimeThreshold)
             {
-                if (!extraTimeAdded)
+                bool skullSlowdown = config.FixSkullTimeAnyPlayer
+                    ? PauseDecider.AnyInSkull(inSkullAll)
+                    : PauseDecider.AllInSkull(inSkullAll);
+                if (skullSlowdown && !extraTimeAdded)
                 {
                     extraTimeAdded = true;
                     Game1.gameTimeInterval -= SkullTimeReduction;
@@ -590,6 +599,8 @@ namespace PauseInMultiplayer
                 pauseTimeAll[Game1.player.UniqueMultiplayerID] = pauseTime.Value;
             else
                 this.Helper.Multiplayer.SendMessage(pauseTime.Value, "pauseTime", modIDs: new[] { this.ModManifest.UniqueID }, playerIDs: new[] { Game1.MasterPlayer.UniqueMultiplayerID });
+
+            this.Monitor.Log($"[pause] local request -> {pauseTime.Value} (isMainPlayer={Context.IsMainPlayer})", LogLevel.Trace);
         }
 
         /// <summary>Host: freeze the clock, NPCs, animals and (optionally) monsters.</summary>
@@ -751,6 +762,10 @@ namespace PauseInMultiplayer
         /// <summary>The "(yes/total)" vote tally string for chat messages.</summary>
         private string VoteTally()
             => $"({PauseDecider.CountVotesToPause(votePauseAll)}/{Game1.getOnlineFarmers().Count})";
+
+        /// <summary>Format a per-player state dictionary for TRACE diagnostics, e.g. "[1234=true, 5678=false]".</summary>
+        private static string DumpStates(IReadOnlyDictionary<long, bool> states)
+            => states == null ? "null" : "[" + string.Join(", ", states.Select(kv => $"{kv.Key}={kv.Value}")) + "]";
 
         /// <summary>Send an info message to every other player and show it locally.</summary>
         private void BroadcastInfo(string message)

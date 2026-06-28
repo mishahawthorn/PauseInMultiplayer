@@ -226,6 +226,19 @@ namespace PauseInMultiplayer.Tests
         }
 
         [Test]
+        public void AllInSkull_false_when_null()
+        {
+            // a client has no host aggregation dictionary; must not throw
+            PauseDecider.AllInSkull(null!).Should().BeFalse();
+        }
+
+        [Test]
+        public void AnyInSkull_false_when_null()
+        {
+            PauseDecider.AnyInSkull(null!).Should().BeFalse();
+        }
+
+        [Test]
         public void AllInSkull_false_when_any_player_out()
         {
             PauseDecider.AllInSkull(Players(true, false)).Should().BeFalse();
