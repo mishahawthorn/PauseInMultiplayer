@@ -3,6 +3,8 @@
 [tools]
 # Match <TargetFramework>net6.0</TargetFramework>; SMAPI 4.x / ModBuildConfig 4.x target net6.0 for Stardew Valley 1.6.
 dotnet = "6"
+# For the local multiplayer integration orchestrator (tests/integration/orchestrate.py; stdlib only, no pip deps).
+python = "3.12"
 
 [env]
 # ModBuildConfig auto-detects the Stardew Valley install. If detection fails,
@@ -20,7 +22,14 @@ description = "Run unit tests"
 run = "dotnet test PauseInMultiplayer.Tests/PauseInMultiplayer.Tests.csproj"
 
 [tasks.mp-test]
-# Local-only: launches real game instances and drives them via the pim_* console
-# commands. Requires a Stardew Valley + SMAPI install (see tests/integration/README.md).
-description = "Run the local multiplayer integration orchestrator"
-run = "python3 tests/integration/orchestrate.py"
+# Local-only: launches two real game instances and drives them via the pim_* console
+# commands, fully unattended. Requires a Stardew Valley + SMAPI install, and on macOS the
+# terminal must be allowlisted in Developer Tools (see tests/integration/README.md).
+description = "Run the automated local multiplayer integration suite (unattended)"
+env = { PIM_TEST_AUTOSELECT = "1" }
+run = "python tests/integration/orchestrate.py"
+
+[tasks.mp-test-manual]
+# Same suite, but pauses for one manual farmhand click instead of auto-selecting.
+description = "Run the local multiplayer suite with a manual farmhand click"
+run = "python tests/integration/orchestrate.py"

@@ -64,13 +64,16 @@ Run it from your own authorized terminal, not an automated shell.
 
 ## Running
 
-```sh
-# fully unattended (auto-selects the farmhand):
-PIM_TEST_AUTOSELECT=1 PIM_TEST_SAVE=easef_372813580 python3 tests/integration/orchestrate.py
+The toolchain (including Python) is pinned via mise:
 
-# or with a manual farmhand click (omit PIM_TEST_AUTOSELECT):
-PIM_TEST_SAVE=easef_372813580 python3 tests/integration/orchestrate.py
+```sh
+mise install          # one-time: pins the .NET SDK + Python
+mise run mp-test      # fully unattended (auto-selects the farmhand)
+mise run mp-test-manual   # same, but waits for one manual farmhand click
 ```
+
+Override the save with `PIM_TEST_SAVE`, or the game binary with `PIM_GAME_BIN`. Running the
+script directly also works: `PIM_TEST_AUTOSELECT=1 python tests/integration/orchestrate.py`.
 
 The HOST auto-hosts and the CLIENT auto-joins. With `PIM_TEST_AUTOSELECT` it runs end-to-end with
 no input; otherwise it prints `>>> ACTION: click a farmhand …` and waits for one click. Either way
