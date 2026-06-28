@@ -93,16 +93,21 @@ namespace PauseInMultiplayer
             RegisterDevCommands();
             SetupTestAutomation();
 
-            // Test harness: force windowed mode so two local instances don't fight over fullscreen focus.
+            // Test harness display tweaks: windowed mode + keep updating while unfocused. Two local instances
+            // can't both be focused, and a backgrounded instance that pauses updates can't complete the join
+            // handshake — so the client otherwise needs its window manually activated during connection.
             if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PIM_TEST_WINDOWED")))
-                Helper.Events.GameLoop.UpdateTicked += ForceWindowedTick;
+                Helper.Events.GameLoop.UpdateTicked += TestDisplayTick;
         }
 
-        /// <summary>Keep test instances in windowed mode (the game applies its fullscreen pref a few ticks after launch).</summary>
-        private void ForceWindowedTick(object? sender, UpdateTickedEventArgs e)
+        private void TestDisplayTick(object? sender, UpdateTickedEventArgs e)
         {
+            if (Game1.options == null) return;
+            // Keep running while backgrounded so the connection/handshake completes without an active window.
+            Game1.options.pauseWhenOutOfFocus = false;
+            // Re-apply windowed: the game sets its fullscreen pref a few ticks after launch, so a one-shot no-ops.
             if (Game1.graphics != null && Game1.graphics.IsFullScreen)
-                Game1.options?.setWindowedOption("Windowed");
+                Game1.options.setWindowedOption("Windowed");
         }
 
         private void GameLoop_GameLaunched(object? sender, GameLaunchedEventArgs e)
