@@ -234,6 +234,8 @@ def main():
             scenario_invincible_while_paused,       # health/monster lock side-effect
             scenario_energy_lock_syncs,             # LockEnergy feature
             scenario_no_crash_across_locations,     # bug B: location.characters null guards
+            scenario_skull_cavern_hp_held,          # bug D: no 1-HP slam in the Skull Cavern
+            scenario_skull_cavern_energy_held,      # LockEnergy holds stamina in the Skull Cavern
         ]
         failures = []
         for sc in scenarios:
@@ -367,6 +369,42 @@ def scenario_no_crash_across_locations(host, client):
         both(host, client, "pim_menu close")
         settles()
     client.send("pim_warp Farm 64 15")
+
+
+def scenario_skull_cavern_hp_held(host, client):
+    """bug D: pausing while the guest is in the Skull Cavern must not slam their HP to 1."""
+    client.send("pim_skull 130")    # Skull Cavern floor ~10
+    time.sleep(3)                   # warp + level generation
+    client.send("player_sethealth 200")
+    settles()
+    both(host, client, "pim_menu open")   # pause -> health locks; the shaft-fall fix must not fire spuriously
+    settles(2.0)
+    st = client.status()
+    assert st.get("localInSkull") == "True", f"guest not in the Skull Cavern (location={st.get('location')})"
+    assert int(st["health"]) > 1, f"guest HP dropped to {st['health']} in the Skull Cavern"
+    both(host, client, "pim_menu close")
+    client.send("pim_warp Farm 64 15")
+    time.sleep(2)
+
+
+def scenario_skull_cavern_energy_held(host, client):
+    """LockEnergy holds the guest's stamina while paused in the Skull Cavern."""
+    client.send("pim_skull 130")
+    time.sleep(3)
+    host.send("pim_config LockEnergy on")
+    settles()
+    client.send("player_setstamina 200")
+    settles()
+    both(host, client, "pim_menu open")    # pause -> energy locks at ~200
+    settles()
+    client.send("player_setstamina 50")    # try to drain it while locked
+    settles(2.0)
+    held = int(float(client.status()["stamina"]))
+    assert held >= 150, f"energy not held in the Skull Cavern while paused (stamina={held})"
+    both(host, client, "pim_menu close")
+    host.send("pim_config LockEnergy off")
+    client.send("pim_warp Farm 64 15")
+    time.sleep(2)
 
 
 if __name__ == "__main__":

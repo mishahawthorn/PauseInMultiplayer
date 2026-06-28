@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using StardewModdingAPI;
 using StardewValley;
+using StardewValley.Locations;
 using StardewValley.Menus;
 
 namespace PauseInMultiplayer
@@ -25,7 +26,21 @@ namespace PauseInMultiplayer
             Helper.ConsoleCommands.Add("pim_menu", "Open/close a menu to drive this player's local pause condition. Usage: pim_menu <open|close>", (_, args) => CmdMenu(args));
             Helper.ConsoleCommands.Add("pim_config", "Set a host config bool at runtime. Usage: pim_config <Field> <on|off>", (_, args) => CmdConfig(args));
             Helper.ConsoleCommands.Add("pim_warp", "Warp this player to a location. Usage: pim_warp <Location> <x> <y>", (_, args) => CmdWarp(args));
+            Helper.ConsoleCommands.Add("pim_skull", "Enter a mine / Skull Cavern level (>120 = Skull Cavern). Usage: pim_skull <level>", (_, args) => CmdSkull(args));
             Helper.ConsoleCommands.Add("pim_join", "Start joining a host now. Usage: pim_join <ip> [auto]", (_, args) => CmdJoin(args));
+        }
+
+        /// <summary>Enter a mine level for this player (level &gt; 120 is the Skull Cavern), to exercise the shaft-fall / skull paths.</summary>
+        private void CmdSkull(string[] args)
+        {
+            if (!Context.IsWorldReady) { this.Monitor.Log("pim_skull: load a save first.", LogLevel.Warn); return; }
+            if (args.Length < 1 || !int.TryParse(args[0], out int level))
+            {
+                this.Monitor.Log("Usage: pim_skull <level>", LogLevel.Warn);
+                return;
+            }
+            Game1.enterMine(level);
+            this.Monitor.Log($"PIM_SKULL level={level}", LogLevel.Info);
         }
 
         /// <summary>Warp this player (for exercising pause behaviour across locations, e.g. the NPC null-guards).</summary>
@@ -58,6 +73,7 @@ namespace PauseInMultiplayer
                 + $"timeOfDay={Game1.timeOfDay} health={Game1.player.health} maxHealth={Game1.player.maxHealth} "
                 + $"stamina={Game1.player.stamina:0} invincible={Game1.player.temporarilyInvincible} "
                 + $"buffs={Game1.player.buffs.AppliedBuffs.Count} location={Game1.player.currentLocation?.Name} "
+                + $"localInSkull={inSkull.Value} mineLevel={(Game1.player.currentLocation is MineShaft ms ? ms.mineLevel : -1)} "
                 + $"pauseCommand={pauseCommand} onlineFarmers={Game1.getOnlineFarmers().Count} "
                 + $"pauseRequests={DumpStates(pauseTimeAll)} votes={DumpStates(votePauseAll)} "
                 + $"events={DumpStates(eventStatus)} inSkull={DumpStates(inSkullAll)}",
